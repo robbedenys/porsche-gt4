@@ -1,0 +1,11 @@
+{
+  "name": "Technic-auto",
+  "short_name": "Technic-auto",
+  "lang": "nl",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#14323f",
+  "theme_color": "#14323f",
+  "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]
+}

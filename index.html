@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Technic-auto</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#14323f">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="cockpit">
+  <header>
+    <span id="status" role="status">Niet verbonden</span>
+    <span id="pad-status" hidden>Joystick</span>
+    <span id="battery" hidden></span>
+    <button id="parents" class="small">Ouders</button>
+  </header>
+
+  <section class="pad" id="steer" data-axis="x" aria-label="Sturen">
+    <div class="key" data-dir="-1"><svg viewBox="0 0 100 100"><path d="M68 16 24 50l44 34z"/></svg><b>Links</b></div>
+    <div class="key" data-dir="1"><svg viewBox="0 0 100 100"><path d="m32 16 44 34-44 34z"/></svg><b>Rechts</b></div>
+  </section>
+
+  <section id="middle">
+    <svg id="car" viewBox="0 0 120 200" aria-hidden="true">
+      <rect class="tyre" x="8" y="136" width="18" height="38" rx="6"/>
+      <rect class="tyre" x="94" y="136" width="18" height="38" rx="6"/>
+      <g id="wheel-l"><rect class="tyre" x="10" y="30" width="16" height="36" rx="6"/></g>
+      <g id="wheel-r"><rect class="tyre" x="94" y="30" width="16" height="36" rx="6"/></g>
+      <path class="paint" d="M60 6c26 0 36 10 38 30l2 60 2 74c0 12-10 18-42 18s-42-6-42-18l2-74 2-60C24 16 34 6 60 6z"/>
+      <path class="glass" d="M32 80c8-10 48-10 56 0l-5 20H37z"/>
+      <path class="glass" d="M38 142h44l5 16c-12 5-42 5-54 0z"/>
+      <path class="stripe" d="M54 8h12v62H54zM54 104h12v34H54z"/>
+      <rect class="wing" x="12" y="176" width="96" height="12" rx="4"/>
+    </svg>
+    <div id="meter"><i></i></div>
+    <div id="gears" role="group" aria-label="Snelheid">
+      <button data-gear="0" aria-pressed="true"><span>🐢</span>Traag</button>
+      <button data-gear="1" aria-pressed="false"><span>🐇</span>Snel</button>
+    </div>
+    <button id="stop">STOP</button>
+    <div id="route">
+      <button id="record"><i></i><span>Opnemen</span></button>
+      <button id="play" disabled><i></i><span>Afspelen</span></button>
+    </div>
+  </section>
+
+  <section class="pad" id="gas" data-axis="y" aria-label="Rijden">
+    <div class="key go" data-dir="1"><svg viewBox="0 0 100 100"><path d="M16 68 50 24l34 44z"/></svg><b>Vooruit</b></div>
+    <div class="key" data-dir="-1"><svg viewBox="0 0 100 100"><path d="m16 32 34 44 34-44z"/></svg><b>Achteruit</b></div>
+  </section>
+</main>
+
+<section id="start">
+  <div class="card">
+    <h1>Klaar om te racen?</h1>
+    <ol id="steps">
+      <li>Sluit de LEGO-app en het Python-script.</li>
+      <li>Zet de auto op de grond met de wielen vrij.</li>
+      <li>Druk op de groene knop van de auto.</li>
+      <li>Tik op Verbinden en kies <b>Technic Move</b>.</li>
+    </ol>
+    <p id="progress" role="status" hidden></p>
+    <p id="problem" hidden></p>
+    <div class="row">
+      <button id="connect" class="primary">Verbinden</button>
+      <button id="cancel" hidden>Annuleren</button>
+    </div>
+    <div class="row quiet">
+      <button id="demo" class="link">Oefenen zonder auto</button>
+      <button id="open-settings" class="link">Instellingen</button>
+    </div>
+  </div>
+</section>
+
+<dialog id="settings">
+  <div class="bar"><h2>Instellingen</h2><button id="close-settings" class="primary">Sluiten</button></div>
+  <button id="disconnect" hidden>Verbinding verbreken</button>
+  <div class="cols">
+    <div>
+      <h3>Rijden</h3>
+      <div id="sliders"></div>
+      <label class="check"><input type="checkbox" id="repeat"> Route blijven herhalen</label>
+      <button id="defaults">Standaardwaarden</button>
+    </div>
+    <div>
+      <h3>Joystick</h3>
+      <p id="pad-info">Geen joystick gevonden. Druk op een knop van de joystick.</p>
+      <label class="check"><input type="checkbox" id="stick-steer-only"> Stick stuurt alleen, gas met de knoppen</label>
+      <div id="bindings"></div>
+      <h3>Logboek</h3>
+      <pre id="log"></pre>
+      <button id="copy">Logboek kopiëren</button>
+    </div>
+  </div>
+  <p class="fine">Onofficiële hobbypagina, niet verbonden aan de LEGO Groep. Instellingen en route blijven op dit toestel.</p>
+</dialog>
+
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
