@@ -1,4 +1,4 @@
-import { Car } from './car.js';
+import { Car } from './car.js?v=2';
 
 const $ = id => document.getElementById(id);
 const STORE = 'technic-auto';
@@ -11,7 +11,17 @@ const SLIDERS = [
   ['trim', 'Rechtuit bijstellen', -20, 20, 1, '']
 ];
 const ACTIONS = {gas: 'Vooruit', reverse: 'Achteruit', gear: 'Traag / snel', stop: 'Stop'};
-const DEFAULTS = {slow: 30, fast: 60, touchSteer: 70, padSteer: 50, ramp: 0, trim: 0,
+const LAYOUTS = {
+  keys: {name: 'Knoppen', text: 'Pijlen links, gas rechts', left: 'steer', right: 'gas'},
+  wheel: {name: 'Stuurwiel', text: 'Draaien aan het stuur, gas met knoppen', left: 'wheel', right: 'gas'},
+  wheelLever: {name: 'Stuurwiel en gashendel', text: 'Draaien, en beetje of veel gas geven', left: 'wheel', right: 'lever'},
+  stick: {name: 'Stick', text: 'Beetje of veel sturen, gas met knoppen', left: 'stick', right: 'gas'},
+  lever: {name: 'Stick en gashendel', text: 'Ook beetje of veel gas geven', left: 'stick', right: 'lever'},
+  single: {name: 'Eén stick', text: 'Sturen en gas met één duim', left: 'stick'},
+  cross: {name: 'Kruis', text: 'Vier richtingen met één duim', left: 'cross'},
+  tilt: {name: 'Kantelen', text: 'Het toestel is het stuur, gas met knoppen', left: 'tilt', right: 'gas'}
+};
+const DEFAULTS = {layout: 'keys', swap: false, slow: 30, fast: 60, touchSteer: 70, padSteer: 50, ramp: 0, trim: 0,
   repeat: false, stickSteerOnly: true, buttons: {gas: 0, reverse: 1, gear: 2, stop: 3}};
 const DEADZONE = 0.25;
 
@@ -39,7 +49,8 @@ function manual(){
   const gas = touch.gas || stick.gas;
   if(!gas) locked = false;
   const speed = locked ? 0 : gas * (gear ? settings.fast : settings.slow);
-  const steer = touch.steer ? touch.steer * settings.touchSteer : stick.steer * settings.padSteer;
+  const turn = touch.steer || (touch.gas ? tiltSteer() : 0);
+  const steer = turn ? turn * settings.touchSteer : stick.steer * settings.padSteer;
   return [Math.round(speed), Math.round(steer)];
 }
 
@@ -101,15 +112,40 @@ function stop(){
 
 function letGo(){
   touch.steer = touch.gas = 0;
-  document.querySelectorAll('.key.down').forEach(key => key.classList.remove('down'));
-  for(const pad of document.querySelectorAll('.pad')) pad.dispatchEvent(new Event('letgo'));
+  for(const pad of document.querySelectorAll('.control')) pad.dispatchEvent(new Event('letgo'));
 }
 
-// --- knoppen op het scherm: per vlak telt de plaats van de vinger, dus verschuiven mag ---
-for(const pad of document.querySelectorAll('.pad')){
+// --- bediening op het scherm ---
+// Volgt één vinger per vlak: move(event, true bij het neerzetten), en move(null) bij het loslaten.
+function follow(pad, move){
   let finger = null;
+  const release = () => { finger = null; move(null); };
+  pad.classList.add('control');
+  pad.addEventListener('pointerdown', event => {
+    if(finger !== null || event.button) return;
+    finger = event.pointerId;
+    pad.setPointerCapture(finger);
+    move(event, true);
+  });
+  pad.addEventListener('pointermove', event => { if(event.pointerId === finger) move(event, false); });
+  for(const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    pad.addEventListener(type, event => { if(event.pointerId === finger) release(); });
+  pad.addEventListener('letgo', release);
+}
+const limit = value => Math.max(-1, Math.min(1, value));
+// rond het midden niets doen, daarna vanaf nul oplopen
+const soft = (value, dead) => Math.abs(value) < dead ? 0 : limit((value - Math.sign(value) * dead) / (1 - dead));
+// plaats van de vinger tegenover het midden, 1 = de rand van de grootste cirkel in het vlak
+function offset(pad, event){
+  const box = pad.getBoundingClientRect();
+  const radius = Math.min(box.width, box.height) / 2;
+  return [(event.clientX - box.left - box.width / 2) / radius, (event.clientY - box.top - box.height / 2) / radius];
+}
+
+// knoppen: de plaats van de vinger telt, dus verschuiven mag
+for(const pad of document.querySelectorAll('.pad')){
   const keys = [...pad.children];
-  const set = event => {
+  follow(pad, event => {
     let chosen = null;
     if(event){
       const box = pad.getBoundingClientRect();
@@ -120,18 +156,125 @@ for(const pad of document.querySelectorAll('.pad')){
     }
     for(const key of keys) key.classList.toggle('down', key === chosen);
     touch[pad.id] = chosen ? Number(chosen.dataset.dir) : 0;
-  };
-  pad.addEventListener('pointerdown', event => {
-    if(finger !== null || event.button) return;
-    finger = event.pointerId;
-    pad.setPointerCapture(finger);
-    set(event);
   });
-  pad.addEventListener('pointermove', event => { if(event.pointerId === finger) set(event); });
-  for(const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
-    pad.addEventListener(type, event => { if(event.pointerId === finger){ finger = null; set(null); } });
-  pad.addEventListener('letgo', () => { finger = null; set(null); });
 }
+
+// stuurwiel: vastpakken waar je wil en draaien; loslaten zet het recht
+const WHEEL_TURN = 90;               // graden tot volle uitslag
+let turned = 0, grip = 0;
+follow($('wheel'), (event, down) => {
+  $('wheel').classList.toggle('held', Boolean(event));
+  if(!event) turned = 0;
+  else{
+    const [x, y] = offset($('wheel'), event);
+    const angle = Math.atan2(y, x) * 180 / Math.PI;
+    // vlak bij de naaf springt de hoek alle kanten op
+    if(!down && Math.hypot(x, y) > 0.2) turned += ((angle - grip + 540) % 360) - 180;
+    turned = Math.max(-WHEEL_TURN, Math.min(WHEEL_TURN, turned));
+    grip = angle;
+  }
+  $('wheel').firstElementChild.style.transform = `rotate(${turned}deg)`;
+  touch.steer = soft(turned / WHEEL_TURN, 0.05);
+});
+
+// stick: stuurt, en geeft ook gas als er geen aparte gasbediening is
+const STICK_TRAVEL = 0.6;
+follow($('stick'), event => {
+  let [x, y] = event ? offset($('stick'), event).map(value => value / STICK_TRAVEL) : [0, 0];
+  const length = Math.max(1, Math.hypot(x, y));
+  x /= length;
+  y /= length;
+  if(layout().right) y = 0;
+  $('stick').classList.toggle('held', Boolean(event));
+  $('stick').firstElementChild.style.translate = `${x * STICK_TRAVEL * 50}cqmin ${y * STICK_TRAVEL * 50}cqmin`;
+  // schuin vooruit moet ook bijna vol gas en volle uitslag geven
+  touch.steer = soft(limit(x * 1.2), 0.15);
+  if(!layout().right) touch.gas = soft(limit(-y * 1.2), 0.15);
+});
+
+// kruis: vier richtingen, schuin is twee tegelijk
+follow($('cross'), event => {
+  let steer = 0, gas = 0;
+  if(event){
+    const [x, y] = offset($('cross'), event);
+    const length = Math.hypot(x, y);
+    if(length > 0.15){
+      if(Math.abs(x) / length > 0.38) steer = Math.sign(x);
+      if(Math.abs(y) / length > 0.38) gas = -Math.sign(y);
+    }
+  }
+  const on = {up: gas > 0, down: gas < 0, left: steer < 0, right: steer > 0};
+  for(const arm of $('cross').querySelectorAll('[data-arm]')) arm.classList.toggle('down', on[arm.dataset.arm]);
+  touch.steer = steer;
+  touch.gas = gas;
+});
+
+// gashendel: hoe verder geschoven, hoe sneller
+follow($('lever'), event => {
+  let push = 0;
+  if(event){
+    const box = $('lever').getBoundingClientRect();
+    push = limit((box.top + box.height / 2 - event.clientY) / (box.height * 0.36));
+  }
+  $('lever').classList.toggle('held', Boolean(event));
+  $('lever').lastElementChild.style.translate = `0 ${-push * 36}cqh`;
+  touch.gas = soft(push, 0.12);
+});
+
+// kantelen: het toestel als stuur; stuurt alleen terwijl er gas is, zodat neerleggen niets doet
+const TILT_FULL = 30;                // graden tot volle uitslag
+let tilt = 0, tiltSeen = false;
+addEventListener('devicemotion', event => {
+  const {x, y, z} = event.accelerationIncludingGravity || {};
+  if(x == null || layout().left !== 'tilt') return;
+  const turn = (screen.orientation?.angle || 0) * Math.PI / 180;
+  const side = (x * Math.cos(turn) - y * Math.sin(turn)) / (Math.hypot(x, y, z) || 1);
+  tilt += (-Math.asin(limit(side)) * 180 / Math.PI - tilt) * 0.35;
+  $('tilt').firstElementChild.style.transform = `rotate(${tilt}deg)`;
+  if(!tiltSeen){ tiltSeen = true; showTiltText(); }
+});
+const tiltSteer = () => layout().left === 'tilt' ? soft(limit(tilt / TILT_FULL), 0.1) : 0;
+function showTiltText(){
+  $('tilt-text').textContent = tiltSeen ? 'Draai het toestel als een stuur' : 'Geen kantelsensor gevonden op dit toestel';
+}
+
+// --- keuze van de besturing ---
+function layout(){ return LAYOUTS[settings.layout] || LAYOUTS.keys; }
+
+function showLayout(){
+  const {left, right} = layout();
+  letGo();
+  tilt = 0;
+  for(const control of document.querySelectorAll('.control, #tilt')) control.hidden = control.id !== left && control.id !== right;
+  $('right').hidden = !right;
+  $('cockpit').classList.toggle('single', !right);
+  $('cockpit').classList.toggle('swap', settings.swap);
+  $('swap').checked = settings.swap;
+  if(left === 'tilt'){
+    $('tilt-text').textContent = '';
+    setTimeout(showTiltText, 1000);
+  }
+  $('layouts').replaceChildren(...Object.entries(LAYOUTS).map(([key, {name, text}]) => {
+    const button = document.createElement('button');
+    const title = document.createElement('b');
+    title.textContent = name;
+    button.append(title, text);
+    button.dataset.layout = key;
+    button.setAttribute('aria-pressed', layout() === LAYOUTS[key]);
+    button.addEventListener('click', () => {
+      settings.layout = key;
+      save('.settings', settings);
+      showLayout();
+      $('controls').close();
+    });
+    return button;
+  }));
+}
+$('open-controls').addEventListener('click', () => { stop(); letGo(); $('controls').showModal(); });
+$('close-controls').addEventListener('click', () => $('controls').close());
+$('controls').addEventListener('close', () => { locked = true; });
+$('swap').addEventListener('change', event => { settings.swap = event.target.checked; save('.settings', settings); showLayout(); });
+
 $('stop').addEventListener('pointerdown', stop);
 $('stop').addEventListener('click', stop);
 
@@ -146,7 +289,7 @@ $('play').addEventListener('click', () => setMode(mode === 'afspelen' ? 'vrij' :
 // --- toetsenbord ---
 const KEYS = {ArrowLeft: ['steer', -1], ArrowRight: ['steer', 1], ArrowUp: ['gas', 1], ArrowDown: ['gas', -1]};
 addEventListener('keydown', event => {
-  if($('settings').open || !driving) return;
+  if(document.querySelector('dialog[open]') || !driving) return;
   if(event.code === 'Space'){ event.preventDefault(); if(!event.repeat) stop(); }
   else if(KEYS[event.key]){ event.preventDefault(); touch[KEYS[event.key][0]] = KEYS[event.key][1]; }
 });
@@ -192,7 +335,7 @@ function readPad(){
   const forward = -digital(pad.axes[1]) || cross(12) - cross(13);
   const {gas, reverse, gear: gearButton, stop: stopButton} = settings.buttons;
   stick.gas = (now.has(gas) ? 1 : 0) - (now.has(reverse) ? 1 : 0) || (settings.stickSteerOnly ? 0 : forward);
-  if(driving && !$('settings').open){
+  if(driving && !document.querySelector('dialog[open]')){
     if(fresh.includes(gearButton)) setGear(1 - gear);
     if(fresh.includes(stopButton)) stop();
   }
@@ -256,6 +399,7 @@ $('stick-steer-only').addEventListener('change', event => { settings.stickSteerO
 $('defaults').addEventListener('click', () => {
   Object.assign(settings, structuredClone(DEFAULTS));
   applySettings();
+  showLayout();
   showSettings();
 });
 $('close-settings').addEventListener('click', () => $('settings').close());
@@ -325,7 +469,7 @@ function setStatus(status){
   $('start').hidden = driving;
   if(driving){ locked = true; keepAwake(); }
   else{
-    if($('settings').open) $('settings').close();
+    document.querySelector('dialog[open]')?.close();
     $('battery').hidden = true;
     setMode('vrij');
     letGo();
@@ -356,7 +500,7 @@ async function fullscreen(){
   }catch{ /* niet elk toestel laat dit toe */ }
 }
 // de keuzelijst van Chrome sluit het volledige scherm, dus pas bij de eerste aanraking na het verbinden
-$('cockpit').addEventListener('pointerup', () => { if(driving && !document.fullscreenElement && !$('settings').open) fullscreen(); });
+$('cockpit').addEventListener('pointerup', () => { if(driving && !document.fullscreenElement && !document.querySelector('dialog[open]')) fullscreen(); });
 
 let wakeLock;
 async function keepAwake(){
@@ -372,6 +516,7 @@ addEventListener('pagehide', () => { stop(); car.disconnect(); });
 addEventListener('contextmenu', event => event.preventDefault());
 
 applySettings();
+showLayout();
 setMode('vrij');
 showSettings();
 log(navigator.userAgent);

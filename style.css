@@ -17,18 +17,44 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-of
 
 #cockpit{height:100dvh;display:grid;gap:clamp(8px,1.6vmin,16px);
   grid-template:auto minmax(0,1fr)/minmax(0,1fr) minmax(150px,.62fr) minmax(0,1fr);
-  grid-template-areas:"top top top" "steer middle gas";
+  grid-template-areas:"top top top" "left middle right";
   padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
 header{grid-area:top;display:flex;align-items:center;gap:14px;font-size:15px;color:var(--soft)}
 #status{margin-right:auto}
 #status::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--soft);margin-right:8px}
 #status.on{color:var(--ink)} #status.on::before{background:#58d68d}
 #battery.low{color:var(--yellow)}
-.small{min-height:40px;padding:4px 14px;font-size:14px;touch-action:none;background:var(--panel)}
+.small{min-height:40px;padding:4px 14px;font-size:14px;background:var(--panel)} #parents{touch-action:none}
+
+#cockpit.swap{grid-template-areas:"top top top" "right middle left"}
+#cockpit.single{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);grid-template-areas:"top top" "left middle"}
+#cockpit.single.swap{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);grid-template-areas:"top top" "middle left"}
+.side{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);min-width:0;min-height:0}
+#left{grid-area:left} #right{grid-area:right}
+.control *{pointer-events:none}
+.wheel,.round,#lever{position:relative;touch-action:none;min-height:0;container-type:size}
+.wheel svg,.round svg{position:absolute;inset:0;margin:auto;width:100cqmin;height:100cqmin;transition:transform .15s}
+.wheel.held svg,#tilt svg{transition:none}
+.rim,.spoke,.mark{fill:none;stroke-width:26} .rim{stroke:var(--ink)} .spoke{stroke:var(--soft);stroke-width:20} .mark{stroke:var(--yellow)}
+.hub{fill:var(--key);stroke:var(--soft);stroke-width:6} .held .hub{fill:var(--yellow)}
+#tilt svg{width:80cqmin;height:80cqmin;inset:0 0 auto;margin:0 auto}
+#tilt-text{position:absolute;inset:auto 0 0;margin:0;text-align:center;color:var(--soft);font-size:clamp(13px,3vmin,18px)}
+#stick::before{content:"";position:absolute;inset:0;margin:auto;width:100cqmin;height:100cqmin;border-radius:50%;background:var(--panel);border:4px solid var(--line)}
+#stick i{position:absolute;inset:0;margin:auto;width:44cqmin;height:44cqmin;border-radius:50%;background:var(--ink);box-shadow:0 8px 0 var(--soft);transition:translate .12s}
+#lever i{position:absolute;inset:0;margin:auto;width:min(76cqw,190px);height:24cqh;border-radius:20px;background:var(--yellow);box-shadow:0 8px 0 var(--yellow-deep);transition:translate .12s}
+.held>i{transition:none!important;filter:brightness(1.12)}
+#lever{display:flex;flex-direction:column;justify-content:space-between;align-items:center}
+#lever::before{content:"";position:absolute;inset:0;margin:auto;width:min(100cqw,240px);border-radius:28px;background:linear-gradient(var(--key) 49.4%,var(--ink) 49.4% 50.6%,var(--panel) 50.6%)}
+#lever b{position:relative;padding:10px;font-size:clamp(14px,3vmin,20px)}
+#cross path{fill:var(--key);stroke:var(--line);stroke-width:3;stroke-linejoin:round} #cross path.down{fill:var(--yellow)}
+#cross .arrow{fill:var(--ink);stroke:none}
+#layouts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:10px;margin:14px 0 6px}
+#layouts button{text-align:left;font-size:14px;font-weight:500;line-height:1.3;color:var(--soft);border:3px solid transparent;display:flex;flex-direction:column;gap:2px;min-height:76px}
+#layouts b{font-size:18px;color:var(--ink)} #layouts button[aria-pressed=true]{border-color:var(--yellow)}
 
 .pad{display:grid;gap:clamp(8px,1.6vmin,16px);touch-action:none;min-height:0}
-#steer{grid-area:steer;grid-template-columns:1fr 1fr}
-#gas{grid-area:gas;grid-template-rows:1.45fr 1fr}
+#steer{grid-template-columns:1fr 1fr}
+#gas{grid-template-rows:1.45fr 1fr}
 .key{background:var(--key);border-radius:28px;box-shadow:0 8px 0 var(--dark);display:flex;flex-direction:column;align-items:center;justify-content:center;
   min-width:0;min-height:0;overflow:hidden;font-size:clamp(15px,3.4vmin,24px);padding-bottom:4px}
 .key *{pointer-events:none}
@@ -84,5 +110,7 @@ h2{margin:0;font-size:24px} h3{margin:16px 0 6px;font-size:17px}
   #route button{min-height:44px} #route button{font-size:12px;gap:4px}
 }
 @media (orientation:portrait){
-  #cockpit{grid-template:auto minmax(0,1fr) minmax(0,.9fr)/minmax(0,1fr) minmax(0,1fr);grid-template-areas:"top top" "middle middle" "steer gas"}
+  #cockpit{grid-template:auto minmax(0,1fr) minmax(0,.9fr)/minmax(0,1fr) minmax(0,1fr);grid-template-areas:"top top" "middle middle" "left right"}
+  #cockpit.swap{grid-template-areas:"top top" "middle middle" "right left"}
+  #cockpit.single{grid-template-areas:"top top" "middle middle" "left left"}
 }

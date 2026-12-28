@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#14323f">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 
@@ -17,12 +17,22 @@
     <span id="status" role="status">Niet verbonden</span>
     <span id="pad-status" hidden>Joystick</span>
     <span id="battery" hidden></span>
+    <button id="open-controls" class="small">Besturing</button>
     <button id="parents" class="small">Ouders</button>
   </header>
 
-  <section class="pad" id="steer" data-axis="x" aria-label="Sturen">
-    <div class="key" data-dir="-1"><svg viewBox="0 0 100 100"><path d="M68 16 24 50l44 34z"/></svg><b>Links</b></div>
-    <div class="key" data-dir="1"><svg viewBox="0 0 100 100"><path d="m32 16 44 34-44 34z"/></svg><b>Rechts</b></div>
+  <section class="side" id="left">
+    <div class="pad" id="steer" data-axis="x" aria-label="Sturen">
+      <div class="key" data-dir="-1"><svg viewBox="0 0 100 100"><path d="M68 16 24 50l44 34z"/></svg><b>Links</b></div>
+      <div class="key" data-dir="1"><svg viewBox="0 0 100 100"><path d="m32 16 44 34-44 34z"/></svg><b>Rechts</b></div>
+    </div>
+    <div class="wheel" id="wheel" aria-label="Stuurwiel" hidden><svg viewBox="0 0 200 200"><circle class="rim" cx="100" cy="100" r="82"/><path class="spoke" d="M22 100h156M100 100v78"/><path class="mark" d="M88 18.9a82 82 0 0 1 24 0"/><circle class="hub" cx="100" cy="100" r="27"/></svg></div>
+    <div class="round" id="stick" aria-label="Stick" hidden><i></i></div>
+    <div class="round" id="cross" aria-label="Kruis" hidden>
+      <svg viewBox="0 0 200 200"><path data-arm="up" d="M70 8h60v58l-30 30-30-30z"/><path data-arm="right" d="M192 70v60h-58l-30-30 30-30z"/><path data-arm="down" d="M130 192H70v-58l30-30 30 30z"/><path data-arm="left" d="M8 130V70h58l30 30-30 30z"/>
+        <path class="arrow" d="m100 22 14 20H86zM178 100l-20 14V86zM100 178l-14-20h28zM22 100l20-14v28z"/></svg>
+    </div>
+    <div class="wheel" id="tilt" aria-label="Kantelen" hidden><svg viewBox="0 0 200 200"><circle class="rim" cx="100" cy="100" r="82"/><path class="spoke" d="M22 100h156M100 100v78"/><path class="mark" d="M88 18.9a82 82 0 0 1 24 0"/><circle class="hub" cx="100" cy="100" r="27"/></svg><p id="tilt-text"></p></div>
   </section>
 
   <section id="middle">
@@ -49,9 +59,12 @@
     </div>
   </section>
 
-  <section class="pad" id="gas" data-axis="y" aria-label="Rijden">
-    <div class="key go" data-dir="1"><svg viewBox="0 0 100 100"><path d="M16 68 50 24l34 44z"/></svg><b>Vooruit</b></div>
-    <div class="key" data-dir="-1"><svg viewBox="0 0 100 100"><path d="m16 32 34 44 34-44z"/></svg><b>Achteruit</b></div>
+  <section class="side" id="right">
+    <div class="pad" id="gas" data-axis="y" aria-label="Rijden">
+      <div class="key go" data-dir="1"><svg viewBox="0 0 100 100"><path d="M16 68 50 24l34 44z"/></svg><b>Vooruit</b></div>
+      <div class="key" data-dir="-1"><svg viewBox="0 0 100 100"><path d="m16 32 34 44 34-44z"/></svg><b>Achteruit</b></div>
+    </div>
+    <div id="lever" aria-label="Gashendel" hidden><b>Vooruit</b><b>Achteruit</b><i></i></div>
   </section>
 </main>
 
@@ -77,6 +90,12 @@
   </div>
 </section>
 
+<dialog id="controls">
+  <div class="bar"><h2>Kies je besturing</h2><button id="close-controls">Sluiten</button></div>
+  <div id="layouts"></div>
+  <label class="check"><input type="checkbox" id="swap"> Links en rechts wisselen</label>
+</dialog>
+
 <dialog id="settings">
   <div class="bar"><h2>Instellingen</h2><button id="close-settings" class="primary">Sluiten</button></div>
   <button id="disconnect" hidden>Verbinding verbreken</button>
@@ -101,6 +120,6 @@
 </dialog>
 
 <div id="toast" role="status" hidden></div>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>
