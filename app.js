@@ -1,4 +1,4 @@
-import { Car } from './car.js?v=2';
+import { Car } from './car.js?v=3';
 
 const $ = id => document.getElementById(id);
 const STORE = 'technic-auto';
@@ -19,7 +19,8 @@ const LAYOUTS = {
   lever: {name: 'Stick en gashendel', text: 'Ook beetje of veel gas geven', left: 'stick', right: 'lever'},
   single: {name: 'Eén stick', text: 'Sturen en gas met één duim', left: 'stick'},
   cross: {name: 'Kruis', text: 'Vier richtingen met één duim', left: 'cross'},
-  tilt: {name: 'Kantelen', text: 'Het toestel is het stuur, gas met knoppen', left: 'tilt', right: 'gas'}
+  tilt: {name: 'Kantelen', text: 'Het toestel is het stuur, gas met knoppen', left: 'tilt', right: 'gas'},
+  tiltLever: {name: 'Kantelen en gashendel', text: 'Het toestel is het stuur, hendel voor beetje of veel gas', left: 'tilt', right: 'lever'}
 };
 const DEFAULTS = {layout: 'keys', swap: false, slow: 30, fast: 60, touchSteer: 70, padSteer: 50, ramp: 0, trim: 0,
   repeat: false, stickSteerOnly: true, buttons: {gas: 0, reverse: 1, gear: 2, stop: 3}};
@@ -44,12 +45,13 @@ let locked = false;                  // na STOP pas weer rijden als het gas even
 let mode = 'vrij', began = 0, recorded = [];
 
 const car = new Car(nextCommand, onCar);
+car.unclean = load('.unclean', false);
 
 function manual(){
   const gas = touch.gas || stick.gas;
   if(!gas) locked = false;
   const speed = locked ? 0 : gas * (gear ? settings.fast : settings.slow);
-  const turn = touch.steer || (touch.gas ? tiltSteer() : 0);
+  const turn = touch.steer || (touch.gas || $('lever').classList.contains('held') ? tiltSteer() : 0);
   const steer = turn ? turn * settings.touchSteer : stick.steer * settings.padSteer;
   return [Math.round(speed), Math.round(steer)];
 }
@@ -439,9 +441,10 @@ function toast(text){
 }
 
 const PROBLEMS = {
-  none: 'Geen auto gekozen. Staat de auto niet in de lijst? Druk op de groene knop, zet Bluetooth aan en controleer dat de LEGO-app en het Python-script gesloten zijn.',
+  none: 'Geen auto gekozen. Staat de auto niet in de lijst? Druk op de groene knop, zet Bluetooth aan en controleer dat de LEGO-app en het Python-script gesloten zijn. Helpt dat niet, zet de auto dan uit en weer aan.',
   denied: 'Chrome mag Bluetooth niet gebruiken. Geef Chrome in de Android-instellingen toestemming voor "Apparaten in de buurt" (en op oudere toestellen voor Locatie).',
   refused: 'De auto is verbonden maar weigert te rijden. Verwijder "Technic Move" uit de Bluetooth-instellingen van dit toestel, zet de auto uit en weer aan, en probeer opnieuw.',
+  lost: 'De auto is niet meer te bereiken. Druk op de groene knop van de auto (of zet hem uit en weer aan) en tik op Opnieuw verbinden.',
   failed: 'Verbinden lukt niet. Zet de auto uit en weer aan en probeer opnieuw. Blijft het mislukken: verwijder "Technic Move" uit de Bluetooth-instellingen en stuur het logboek door (Instellingen).'
 };
 
@@ -453,6 +456,7 @@ function onCar(kind, value){
     $('battery').textContent = `Batterij ${value}%`;
     $('battery').classList.toggle('low', value <= 20);
   }
+  else if(kind === 'unclean') save('.unclean', value);
   else if(kind === 'drive') showDrive();
   else if(kind === 'status') setStatus(value);
 }
@@ -463,8 +467,11 @@ function showDrive(){
 }
 
 function setStatus(status){
-  driving = status !== 'niet verbonden';
-  $('status').textContent = {verbonden: 'Klaar om te rijden', oefenen: 'Oefenen zonder auto'}[status] || 'Niet verbonden';
+  driving = status === 'verbonden' || status === 'oefenen';
+  const again = status === 'herverbinden';
+  $('start-title').textContent = again ? 'Even opnieuw verbinden' : 'Klaar om te racen?';
+  if(again) navigator.vibrate?.(200);
+  $('status').textContent = {verbonden: 'Klaar om te rijden', oefenen: 'Oefenen zonder auto', herverbinden: 'Opnieuw verbinden…'}[status] || 'Niet verbonden';
   $('status').classList.toggle('on', status === 'verbonden');
   $('start').hidden = driving;
   if(driving){ locked = true; keepAwake(); }
@@ -481,15 +488,19 @@ function setStatus(status){
 function busy(on){
   $('connect').hidden = $('demo').hidden = $('steps').hidden = on;
   $('cancel').hidden = $('progress').hidden = !on;
+  $('connect').textContent = car.device ? 'Opnieuw verbinden' : 'Verbinden';
+  $('other').hidden = on || !car.device;
 }
-$('connect').addEventListener('click', async () => {
+async function connect(choose){
   $('problem').hidden = true;
-  $('progress').textContent = 'Kies "Technic Move" in de lijst.';
+  $('progress').textContent = choose || !car.device ? 'Kies "Technic Move" in de lijst.' : 'Verbinden…';
   busy(true);
-  const problem = await car.connect();
+  const problem = await car.connect(choose);
   busy(false);
   if(problem){ $('problem').textContent = PROBLEMS[problem]; $('problem').hidden = false; }
-});
+}
+$('connect').addEventListener('click', () => connect(false));
+$('other').addEventListener('click', () => connect(true));
 $('cancel').addEventListener('click', () => { car.disconnect(); $('progress').textContent = 'Even geduld, netjes afsluiten…'; });
 $('demo').addEventListener('click', () => { fullscreen(); car.practise(); });
 
@@ -506,11 +517,21 @@ let wakeLock;
 async function keepAwake(){
   try{ wakeLock = await navigator.wakeLock.request('screen'); }catch{ /* niet beschikbaar */ }
 }
-// stoppen zodra de pagina niet meer in beeld is
+// stoppen zodra de pagina niet meer in beeld is; blijft ze weg, dan netjes afsluiten voor Android ze bevriest
+const AWAY = 4000;
+let awayTimer;
 document.addEventListener('visibilitychange', () => {
-  if(document.hidden){ stop(); letGo(); }
-  else if(driving) keepAwake();
+  clearTimeout(awayTimer);
+  if(document.hidden){
+    stop();
+    letGo();
+    awayTimer = setTimeout(() => car.park(), AWAY);
+  }else{
+    car.resume();
+    if(driving) keepAwake();
+  }
 });
+document.addEventListener('freeze', () => car.park());
 addEventListener('blur', () => { letGo(); });
 addEventListener('pagehide', () => { stop(); car.disconnect(); });
 addEventListener('contextmenu', event => event.preventDefault());

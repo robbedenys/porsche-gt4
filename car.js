@@ -3,6 +3,9 @@ const SERVICE = '00001623-1212-efde-1623-785feabcd123';
 const CHAR = '00001624-1212-efde-1623-785feabcd123';
 const TICK = 50;
 const BATTERY_INTERVAL = 30000;
+const RECONNECT_TIME = 90000;
+const WRITE_STALL = 3000;    // zo lang geen antwoord: de verbinding is dood, ook al zegt Chrome van niet
+const WRITE_FAILING = 2000;  // zo lang mogen opdrachten na elkaar mislukken
 const BRAKE_FACTOR = 2;      // afremmen gaat zoveel keer sneller dan optrekken
 
 const bytes = text => Uint8Array.from(text.match(/../g), pair => parseInt(pair, 16));
@@ -26,12 +29,13 @@ function command(speed, steer, mode = 0){
 function within(promise, ms, what){
   let timer;
   const limit = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(what + ' duurt te lang')), ms);
+    timer = setTimeout(() => reject(new Stalled(what + ' duurt te lang')), ms);
   });
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
 class Cancelled extends Error {}
+class Stalled extends Error {}
 
 export class Car {
   // next() levert [snelheid, stuur]; emit(soort, waarde) meldt status, log en batterij
@@ -42,14 +46,33 @@ export class Car {
     this.trim = 0;
     this.output = 0;         // snelheid die nu echt naar de auto gaat
     this.steer = 0;
+    this.device = null;
+    this.driven = false;     // al gereden met deze auto
+    this.unclean = false;    // vorige sessie niet netjes afgesloten
+    this.parked = false;
     this.busy = false;
     this.cancelled = false;
+    this.wake = () => {};
     this.received = this.received.bind(this);
   }
 
   halt(){ this.output = 0; }
 
-  disconnect(){ this.cancelled = true; }
+  disconnect(){
+    this.cancelled = true;
+    this.wake();
+    if(this.opening) this.device.gatt.disconnect();
+  }
+
+  // Netjes afsluiten zolang de pagina weg is; na resume() vanzelf weer verbinden.
+  park(){ this.parked = true; this.wake(); }
+  resume(){ this.parked = false; this.wake(); }
+
+  // wachten, maar meteen verder bij annuleren of pauzeren
+  async pause(ms){
+    await new Promise(resolve => { this.wake = resolve; setTimeout(resolve, ms); });
+    this.check();
+  }
 
   soften(target, seconds){
     if(this.ramp <= 0){ this.output = target; return; }
@@ -59,32 +82,81 @@ export class Car {
     this.output += Math.max(-step, Math.min(step, target - this.output));
   }
 
-  // Moet rechtstreeks vanuit een tik worden aangeroepen, anders toont Chrome de keuzelijst niet.
-  async connect(){
+  // Zonder bekende auto, of met choose, komt de keuzelijst van Chrome; die mag alleen rechtstreeks vanuit een tik.
+  async connect(choose = false){
     if(this.busy) return null;
     this.busy = true;
-    this.cancelled = false;
+    this.cancelled = this.parked = false;
     let problem = null;
     try{
-      const device = await navigator.bluetooth.requestDevice({filters: [{services: [SERVICE]}]});
-      this.emit('log', 'Gekozen: ' + (device.name || 'onbekende naam'));
-      if(!await this.session(device)){
-        this.emit('log', 'De auto weigert te rijden: netjes afsluiten en opnieuw proberen.');
-        await sleep(3000);
-        this.check();
-        if(!await this.session(device)) problem = 'refused';
-      }
+      if(choose || !this.device) await this.pick();
+      problem = await this.keepConnected();
     }catch(error){
       if(error instanceof Cancelled) this.emit('log', 'Geannuleerd.');
       else{
         this.emit('log', `Verbinding gestopt: ${error.name}: ${error.message}`);
-        problem = error.name === 'NotFoundError' ? 'none' : error.name === 'NotAllowedError' || error.name === 'SecurityError' ? 'denied' : 'failed';
+        problem = error.problem || (this.driven ? 'lost' : 'failed');
       }
     }
     this.busy = false;
     this.output = this.steer = 0;
     this.emit('status', 'niet verbonden');
     return problem;
+  }
+
+  async pick(){
+    try{
+      this.device = await navigator.bluetooth.requestDevice({filters: [{services: [SERVICE]}]});
+    }catch(error){
+      error.problem = {NotFoundError: 'none', NotAllowedError: 'denied', SecurityError: 'denied'}[error.name];
+      throw error;
+    }
+    this.driven = false;
+    this.emit('log', 'Gekozen: ' + (this.device.name || 'onbekende naam'));
+  }
+
+  // Blijft herverbinden met dezelfde auto tot er geannuleerd wordt of hij te lang onbereikbaar is.
+  async keepConnected(){
+    let refusals = 0;
+    this.deadline = 0;
+    for(;;){
+      this.check();
+      let result;
+      try{
+        if(this.unclean) await this.recover();
+        result = await this.session();
+      }catch(error){
+        if(error instanceof Cancelled || performance.now() >= this.deadline) throw error;
+        this.emit('log', `Herverbinden mislukt: ${error.name}: ${error.message}`);
+        await this.pause(1500);
+        continue;
+      }
+      this.check();
+      if(result === 'geweigerd'){
+        if(++refusals === 2) return 'refused';
+        this.emit('log', 'De auto weigert te rijden: netjes afsluiten en opnieuw proberen.');
+        await this.pause(3000);
+        continue;
+      }
+      refusals = 0;
+      this.output = this.steer = 0;
+      this.emit('status', 'herverbinden');
+      if(this.parked){
+        this.emit('progress', 'Even gepauzeerd…');
+        while(this.parked && !this.cancelled) await this.pause(500);
+      }
+      this.deadline = performance.now() + RECONNECT_TIME;
+      await this.pause(1000);
+    }
+  }
+
+  // Een sessie die niet netjes eindigde eerst afsluiten, anders bevestigt de hub alles zonder te rijden.
+  async recover(){
+    this.emit('log', 'Vorige sessie was niet netjes afgesloten: eerst herstellen.');
+    try{ await this.open(); }
+    finally{ await this.endSession(); }
+    this.unclean = false;
+    await this.pause(3000);
   }
 
   async practise(){
@@ -115,9 +187,24 @@ export class Car {
     }
   }
 
-  async write(data){
-    if(this.char.writeValueWithResponse) await within(this.char.writeValueWithResponse(data), 5000, 'Versturen');
-    else await within(this.char.writeValue(data), 5000, 'Versturen');
+  async write(data, ms = 5000){
+    const sent = this.char.writeValueWithResponse ? this.char.writeValueWithResponse(data) : this.char.writeValue(data);
+    await within(sent, ms, 'Versturen');
+  }
+
+  // Eén mislukte opdracht is geen ramp: 50 ms later volgt toch een verse.
+  async writeDriving(data){
+    try{
+      await this.write(data, WRITE_STALL);
+      this.failingSince = 0;
+    }catch(error){
+      const now = performance.now();
+      if(!this.failingSince){
+        this.failingSince = now;
+        this.emit('log', `Opdracht mislukt: ${error.name}: ${error.message}`);
+      }
+      if(error instanceof Stalled || !this.device.gatt.connected || now - this.failingSince > WRITE_FAILING) throw error;
+    }
   }
 
   async wait(ready, ms){
@@ -126,45 +213,67 @@ export class Car {
     return ready();
   }
 
-  // Eén verbinding, van openen tot netjes afsluiten; false als de auto weigert te rijden.
-  async session(device){
+  // Eén verbinding, van openen tot netjes afsluiten; geeft 'geweigerd', 'weggevallen' of 'gestopt'.
+  async session(){
+    const {gatt} = this.device;
     try{
-      await this.open(device);
+      await this.open();
+      await this.portReported();
       this.check();
-      if(!await this.startDriving()) return false;
+      if(!await this.startDriving()) return 'geweigerd';
       this.check();
       this.emit('status', 'verbonden');
       this.emit('log', 'Klaar om te rijden.');
-      await this.drive(() => device.gatt.connected, data => this.write(data));
-      if(!this.cancelled) this.emit('log', 'De auto heeft de verbinding verbroken.');
-      return true;
+      this.driven = true;
+      this.failingSince = 0;
+      try{ await this.drive(() => gatt.connected && !this.parked, data => this.writeDriving(data)); }
+      catch(error){
+        this.lost = error instanceof Stalled;
+        this.emit('log', `Rijden gestopt: ${error.name}: ${error.message}`);
+      }
+      if(this.cancelled || this.parked) return 'gestopt';
+      this.emit('log', 'Verbinding weggevallen' + (this.lost ? ': de auto antwoordt niet meer.' : '.'));
+      return 'weggevallen';
     }finally{
-      await this.endSession(device);
+      await this.endSession();
     }
   }
 
-  async open(device){
+  async open(){
+    const {gatt} = this.device;
+    this.lost = false;
     for(let attempt = 1; ; attempt++){
       this.check();
-      this.emit('progress', attempt === 1 ? 'Verbinden…' : `Verbinden, poging ${attempt}…`);
+      this.emit('progress', (this.driven ? 'Opnieuw verbinden' : 'Verbinden') + (attempt === 1 ? '…' : `, poging ${attempt}…`));
       this.portReady = this.refused = false;
       this.driveState = this.lastError = null;
+      this.opening = true;
       try{
-        const server = await within(device.gatt.connect(), 12000, 'Verbinden');
+        const server = await within(gatt.connect(), 12000, 'Verbinden');
         const service = await within(server.getPrimaryService(SERVICE), 12000, 'Dienst zoeken');
         this.char = await within(service.getCharacteristic(CHAR), 12000, 'Kanaal zoeken');
         this.char.addEventListener('characteristicvaluechanged', this.received);
         // hier kan Android vragen om te koppelen, dus ruim de tijd geven
         await within(this.char.startNotifications(), 30000, 'Meldingen aanzetten');
-        break;
+        this.setUnclean(true);
+        return;
       }catch(error){
         this.emit('log', `Poging ${attempt} mislukt: ${error.name}: ${error.message}`);
         this.release();
-        device.gatt.disconnect();
-        if(attempt === 4) throw error;
-        await sleep(1500);
-      }
+        gatt.disconnect();
+        this.check();
+        if(attempt >= 4 && performance.now() >= this.deadline) throw error;
+      }finally{ this.opening = false; }
+      await this.pause(1500);
     }
+  }
+
+  setUnclean(value){
+    this.unclean = value;
+    this.emit('unclean', value);
+  }
+
+  async portReported(){
     // vóór deze melding bevestigt de hub rijcommando's zonder ze uit te voeren
     const ready = await this.wait(() => this.portReady, 3000);
     this.emit('log', 'Verbonden; rijpoort ' + (ready ? 'gemeld.' : 'niet gemeld.'));
@@ -212,24 +321,33 @@ export class Car {
       this.steer = steer;
       this.emit('drive');
       await write(command(this.output, steer + this.trim));
-      await sleep(TICK);
+      await new Promise(resolve => { this.wake = resolve; setTimeout(resolve, TICK); });
     }
   }
 
   // De hub zelf laten afsluiten; anders rijdt hij de volgende keer niet.
-  async endSession(device){
-    if(device.gatt.connected && this.char){
-      try{
-        await this.write(command(0, 0));
-        await this.write(END_SESSION);
-      }catch(error){
-        if(device.gatt.connected) this.emit('log', 'Afsluiten mislukt: ' + error.message);
+  async endSession(){
+    const {gatt} = this.device;
+    // op een dode verbinding komt er niets meer door: meteen loslaten
+    if(gatt.connected && this.char && !this.lost){
+      let asked = false;
+      for(let attempt = 1; attempt <= 3 && gatt.connected && !asked; attempt++){
+        try{
+          await this.write(command(0, 0), WRITE_STALL);
+          // de hub kan al weg zijn voor hij dit bevestigt
+          await this.write(END_SESSION, WRITE_STALL).catch(error => { if(gatt.connected) throw error; });
+          asked = true;
+        }catch(error){
+          this.emit('log', 'Afsluiten mislukt: ' + error.message);
+          await sleep(200);
+        }
       }
-      const ended = await this.wait(() => !device.gatt.connected, 3000);
+      const ended = asked && await this.wait(() => !gatt.connected, 3000);
+      if(ended) this.setUnclean(false);
       this.emit('log', ended ? 'Netjes afgesloten.' : 'De auto sloot niet zelf af.');
     }
     this.release();
-    device.gatt.disconnect();
+    gatt.disconnect();
   }
 
   release(){

@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#14323f">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 
@@ -70,7 +70,7 @@
 
 <section id="start">
   <div class="card">
-    <h1>Klaar om te racen?</h1>
+    <h1 id="start-title">Klaar om te racen?</h1>
     <ol id="steps">
       <li>Sluit de LEGO-app en het Python-script.</li>
       <li>Zet de auto op de grond met de wielen vrij.</li>
@@ -84,6 +84,7 @@
       <button id="cancel" hidden>Annuleren</button>
     </div>
     <div class="row quiet">
+      <button id="other" class="link" hidden>Andere auto kiezen</button>
       <button id="demo" class="link">Oefenen zonder auto</button>
       <button id="open-settings" class="link">Instellingen</button>
     </div>
@@ -120,6 +121,6 @@
 </dialog>
 
 <div id="toast" role="status" hidden></div>
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>
