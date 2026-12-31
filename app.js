@@ -1,7 +1,8 @@
-import { Car } from './car.js?v=4';
+import { Car } from './car.js?v=5';
 
 const $ = id => document.getElementById(id);
 const STORE = 'technic-auto';
+const VERSION = Number(new URL(import.meta.url).searchParams.get('v'));   // het nummer uit index.html
 const SLIDERS = [
   ['slow', 'Snelheid traag', 10, 100, 5, '%'],
   ['fast', 'Snelheid snel', 10, 100, 5, '%'],
@@ -46,6 +47,7 @@ let mode = 'vrij', began = 0, recorded = [];
 
 const car = new Car(nextCommand, onCar);
 car.unclean = load('.unclean', false);
+car.paired = load('.unclean', null) !== null;
 
 function manual(){
   const gas = touch.gas || stick.gas;
@@ -452,7 +454,8 @@ const PROBLEMS = {
 
 function onCar(kind, value){
   if(kind === 'log') log(value);
-  else if(kind === 'progress'){ $('progress').textContent = value; log(value); }
+  else if(kind === 'progress'){ showProgress(value); log(value); }
+  else if(kind === 'step') $('step').textContent = value;
   else if(kind === 'battery'){
     $('battery').hidden = false;
     $('battery').textContent = `Batterij ${value}%`;
@@ -460,6 +463,7 @@ function onCar(kind, value){
   }
   else if(kind === 'unclean') save('.unclean', value);
   else if(kind === 'drive') showDrive();
+  else if(kind === 'waiting') countSeconds();
   else if(kind === 'status') setStatus(value);
 }
 
@@ -487,15 +491,32 @@ function setStatus(status){
 }
 
 // --- verbinden ---
+const STUCK_AFTER = 25;      // een gewone start duurt ongeveer 10 s, met herstel ongeveer 20 s
+let busyTimer;
+function showProgress(text){ $('progress').textContent = text; $('step').textContent = ''; }
 function busy(on){
   $('connect').hidden = $('demo').hidden = $('steps').hidden = on;
-  $('cancel').hidden = $('progress').hidden = !on;
+  $('cancel').hidden = $('progress').hidden = $('progress-detail').hidden = !on;
+  clearInterval(busyTimer);
+  $('stuck').hidden = true;
   $('connect').textContent = car.device ? 'Opnieuw verbinden' : 'Verbinden';
   $('other').hidden = on || !car.device;
 }
+// pas tellen zodra er echt verbonden wordt, niet terwijl de keuzelijst openstaat
+function countSeconds(){
+  const start = performance.now();
+  const show = () => {
+    const seconds = Math.floor((performance.now() - start) / 1000);
+    $('seconds').textContent = `${seconds} s`;
+    $('stuck').hidden = seconds < STUCK_AFTER;
+  };
+  clearInterval(busyTimer);
+  show();
+  busyTimer = setInterval(show, 1000);
+}
 async function connect(choose){
   $('problem').hidden = true;
-  $('progress').textContent = choose || !car.device ? 'Kies "Technic Move" in de lijst.' : 'Verbinden…';
+  showProgress(choose || !car.device ? 'Kies "Technic Move" in de lijst.' : 'Verbinden…');
   busy(true);
   const problem = await car.connect(choose);
   busy(false);
@@ -503,7 +524,7 @@ async function connect(choose){
 }
 $('connect').addEventListener('click', () => connect(false));
 $('other').addEventListener('click', () => connect(true));
-$('cancel').addEventListener('click', () => { car.disconnect(); $('progress').textContent = 'Even geduld, netjes afsluiten…'; });
+$('cancel').addEventListener('click', () => { car.disconnect(); showProgress('Even geduld, netjes afsluiten…'); });
 $('demo').addEventListener('click', () => { fullscreen(); car.practise(); });
 
 async function fullscreen(){
@@ -519,6 +540,19 @@ let wakeLock;
 async function keepAwake(){
   try{ wakeLock = await navigator.wakeLock.request('screen'); }catch{ /* niet beschikbaar */ }
 }
+for(const place of document.querySelectorAll('.version')) place.textContent = `Versie ${VERSION}`;
+// de gsm onthoudt de pagina tot 10 minuten; kijk daarom zelf of er een nieuwere online staat
+async function checkUpdate(){
+  try{
+    const page = await (await fetch(location.pathname, {cache: 'no-store'})).text();
+    const latest = Number(page.match(/app\.js\?v=(\d+)/)[1]);
+    $('update').textContent = `Nieuwe versie ${latest} laden`;
+    $('update').onclick = () => location.replace(`${location.pathname}?v=${latest}`);
+    $('update').hidden = latest <= VERSION;
+  }catch{ /* geen internet: gewoon verder met deze versie */ }
+}
+checkUpdate();
+
 // stoppen zodra de pagina niet meer in beeld is; blijft ze weg, dan netjes afsluiten voor Android ze bevriest
 const AWAY = 4000;
 let awayTimer;
@@ -530,6 +564,7 @@ document.addEventListener('visibilitychange', () => {
     awayTimer = setTimeout(() => car.park(), AWAY);
   }else{
     car.resume();
+    if(!driving) checkUpdate();
     if(driving) keepAwake();
   }
 });
@@ -542,7 +577,7 @@ applySettings();
 showLayout();
 setMode('vrij');
 showSettings();
-log(navigator.userAgent);
+log(`Versie ${VERSION}, ${navigator.userAgent}`);
 if(!navigator.bluetooth){
   $('connect').disabled = true;
   $('problem').textContent = 'Deze browser kan geen Bluetooth gebruiken. Open deze pagina in Chrome op een Android-toestel of computer.';

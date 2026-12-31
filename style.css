@@ -114,6 +114,10 @@ h2{margin:0;font-size:24px} h3{margin:16px 0 6px;font-size:17px}
   #cockpit.swap{grid-template-areas:"top top" "middle middle" "right left"}
   #cockpit.single{grid-template-areas:"top top" "middle middle" "left left"}
 }
+#progress-detail,#stuck{margin:4px 0 0;color:var(--soft);font-size:14px} #stuck{color:var(--yellow)}
+.version{margin:6px 0 0;text-align:center;color:var(--soft);font-size:13px;font-weight:500} h2 .version{margin-left:8px}
+#update{width:100%;margin-top:8px;color:var(--yellow)}
+
 /* alle besturingen in één blik, zonder scrollen */
 @media (orientation:landscape) and (max-height:480px){
   #controls{padding:10px 16px}

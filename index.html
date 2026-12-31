@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#14323f">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -78,6 +78,8 @@
       <li>Tik op Verbinden en kies <b>Technic Move</b>.</li>
     </ol>
     <p id="progress" role="status" hidden></p>
+    <p id="progress-detail" hidden><span id="step"></span> <span id="seconds"></span></p>
+    <p id="stuck" hidden>Dit duurt lang. Brandt het lampje vast wit? Zet de auto uit en weer aan.</p>
     <p id="problem" hidden></p>
     <div class="row">
       <button id="connect" class="primary">Verbinden</button>
@@ -88,6 +90,8 @@
       <button id="demo" class="link">Oefenen zonder auto</button>
       <button id="open-settings" class="link">Instellingen</button>
     </div>
+    <button id="update" hidden></button>
+    <p class="version"></p>
   </div>
 </section>
 
@@ -98,7 +102,7 @@
 </dialog>
 
 <dialog id="settings">
-  <div class="bar"><h2>Instellingen</h2><button id="close-settings" class="primary">Sluiten</button></div>
+  <div class="bar"><h2>Instellingen <small class="version"></small></h2><button id="close-settings" class="primary">Sluiten</button></div>
   <button id="disconnect" hidden>Verbinding verbreken</button>
   <div class="cols">
     <div>
@@ -121,6 +125,6 @@
 </dialog>
 
 <div id="toast" role="status" hidden></div>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

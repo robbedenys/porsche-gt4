@@ -6,6 +6,8 @@ const BATTERY_INTERVAL = 30000;
 const RECONNECT_TIME = 90000;
 const WRITE_STALL = 3000;    // zo lang geen antwoord: de verbinding is dood, ook al zegt Chrome van niet
 const WRITE_FAILING = 2000;  // zo lang mogen opdrachten na elkaar mislukken
+const STEP_TIMES = [6000, 6000, 12000];      // per poging: liever snel opnieuw dan lang wachten op een vastgelopen stap
+const PAIR_TIME = 30000;     // Android kan vragen om te koppelen, dus ruim de tijd geven
 const BRAKE_FACTOR = 2;      // afremmen gaat zoveel keer sneller dan optrekken
 
 const bytes = text => Uint8Array.from(text.match(/../g), pair => parseInt(pair, 16));
@@ -49,6 +51,7 @@ export class Car {
     this.device = null;
     this.driven = false;     // al gereden met deze auto
     this.unclean = false;    // vorige sessie niet netjes afgesloten
+    this.paired = false;     // ooit al verbonden, dus Android vraagt normaal niet meer om te koppelen
     this.parked = false;
     this.busy = false;
     this.cancelled = false;
@@ -119,6 +122,7 @@ export class Car {
   async keepConnected(){
     let refusals = 0;
     this.deadline = 0;
+    this.emit('waiting');
     for(;;){
       this.check();
       let result;
@@ -141,6 +145,7 @@ export class Car {
       refusals = 0;
       this.output = this.steer = 0;
       this.emit('status', 'herverbinden');
+      this.emit('waiting');
       if(this.parked){
         this.emit('progress', 'Even gepauzeerd…');
         while(this.parked && !this.cancelled) await this.pause(500);
@@ -239,22 +244,32 @@ export class Car {
     }
   }
 
+  // een onderdeel van het verbinden: tonen, bewaken en de duur in het logboek zetten
+  async step(what, promise, ms){
+    this.emit('step', what);
+    const start = performance.now();
+    const result = await within(promise, ms, what);
+    this.emit('log', `${what}: ${((performance.now() - start) / 1000).toFixed(1)} s`);
+    return result;
+  }
+
   async open(){
     const {gatt} = this.device;
     this.lost = false;
     for(let attempt = 1; ; attempt++){
       this.check();
+      const ms = STEP_TIMES[Math.min(attempt, STEP_TIMES.length) - 1];
       this.emit('progress', (this.driven ? 'Opnieuw verbinden' : 'Verbinden') + (attempt === 1 ? '…' : `, poging ${attempt}…`));
       this.portReady = this.refused = false;
       this.driveState = this.lastError = null;
       this.opening = true;
       try{
-        const server = await within(gatt.connect(), 12000, 'Verbinden');
-        const service = await within(server.getPrimaryService(SERVICE), 12000, 'Dienst zoeken');
-        this.char = await within(service.getCharacteristic(CHAR), 12000, 'Kanaal zoeken');
+        const server = await this.step('Auto zoeken', gatt.connect(), ms);
+        const service = await this.step('Gegevens ophalen', server.getPrimaryService(SERVICE), ms);
+        this.char = await this.step('Kanaal openen', service.getCharacteristic(CHAR), ms);
         this.char.addEventListener('characteristicvaluechanged', this.received);
-        // hier kan Android vragen om te koppelen, dus ruim de tijd geven
-        await within(this.char.startNotifications(), 30000, 'Meldingen aanzetten');
+        await this.step('Koppelen', this.char.startNotifications(), this.paired && attempt === 1 ? ms : PAIR_TIME);
+        this.paired = true;
         this.setUnclean(true);
         return;
       }catch(error){
