@@ -114,3 +114,19 @@ h2{margin:0;font-size:24px} h3{margin:16px 0 6px;font-size:17px}
   #cockpit.swap{grid-template-areas:"top top" "middle middle" "right left"}
   #cockpit.single{grid-template-areas:"top top" "middle middle" "left left"}
 }
+/* alle besturingen in één blik, zonder scrollen */
+@media (orientation:landscape) and (max-height:480px){
+  #controls{padding:10px 16px}
+  #layouts{grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 2px}
+  #layouts button{min-height:48px;padding:4px 12px;justify-content:center}
+  #layouts b{font-size:16px;line-height:1.15} #layouts span{display:none}
+}
+@media (orientation:portrait) and (max-width:600px){
+  #controls .bar{gap:10px}
+  #layouts{grid-template-columns:repeat(2,1fr);gap:8px}
+  #layouts button{padding:8px 10px;font-size:13px}
+  #layouts b{font-size:16px;line-height:1.2}
+}
+@media (orientation:portrait) and (max-width:600px) and (max-height:720px){
+  #layouts button{min-height:56px;justify-content:center} #layouts span{display:none}
+}

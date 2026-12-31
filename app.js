@@ -1,4 +1,4 @@
-import { Car } from './car.js?v=3';
+import { Car } from './car.js?v=4';
 
 const $ = id => document.getElementById(id);
 const STORE = 'technic-auto';
@@ -260,7 +260,9 @@ function showLayout(){
     const button = document.createElement('button');
     const title = document.createElement('b');
     title.textContent = name;
-    button.append(title, text);
+    const about = document.createElement('span');
+    about.textContent = text;
+    button.append(title, about);
     button.dataset.layout = key;
     button.setAttribute('aria-pressed', layout() === LAYOUTS[key]);
     button.addEventListener('click', () => {
