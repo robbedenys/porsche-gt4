@@ -1,4 +1,4 @@
-import { Car } from './car.js?v=5';
+import { Car } from './car.js?v=6';
 
 const $ = id => document.getElementById(id);
 const STORE = 'technic-auto';
@@ -449,6 +449,7 @@ const PROBLEMS = {
   denied: 'Chrome mag Bluetooth niet gebruiken. Geef Chrome in de Android-instellingen toestemming voor "Apparaten in de buurt" (en op oudere toestellen voor Locatie).',
   refused: 'De auto is verbonden maar weigert te rijden. Verwijder "Technic Move" uit de Bluetooth-instellingen van dit toestel, zet de auto uit en weer aan, en probeer opnieuw.',
   lost: 'De auto is niet meer te bereiken. Druk op de groene knop van de auto (of zet hem uit en weer aan) en tik op Opnieuw verbinden.',
+  pairing: 'De auto antwoordt, maar het koppelen lukt niet. Sluit de LEGO-app op alle toestellen, zet de auto uit, wacht 5 tellen, zet hem weer aan en tik opnieuw op Verbinden.',
   failed: 'Verbinden lukt niet. Zet de auto uit en weer aan en probeer opnieuw. Blijft het mislukken: verwijder "Technic Move" uit de Bluetooth-instellingen en stuur het logboek door (Instellingen).'
 };
 
@@ -463,6 +464,7 @@ function onCar(kind, value){
   }
   else if(kind === 'unclean') save('.unclean', value);
   else if(kind === 'drive') showDrive();
+  else if(kind === 'pairing') showStuck('Het koppelen loopt vast. Zet de auto uit en weer aan, de telefoon blijft intussen proberen.');
   else if(kind === 'waiting') countSeconds();
   else if(kind === 'status') setStatus(value);
 }
@@ -494,6 +496,7 @@ function setStatus(status){
 const STUCK_AFTER = 25;      // een gewone start duurt ongeveer 10 s, met herstel ongeveer 20 s
 let busyTimer;
 function showProgress(text){ $('progress').textContent = text; $('step').textContent = ''; }
+function showStuck(text){ $('stuck').textContent = text; $('stuck').hidden = false; }
 function busy(on){
   $('connect').hidden = $('demo').hidden = $('steps').hidden = on;
   $('cancel').hidden = $('progress').hidden = $('progress-detail').hidden = !on;
@@ -505,10 +508,11 @@ function busy(on){
 // pas tellen zodra er echt verbonden wordt, niet terwijl de keuzelijst openstaat
 function countSeconds(){
   const start = performance.now();
+  $('stuck').hidden = true;
   const show = () => {
     const seconds = Math.floor((performance.now() - start) / 1000);
     $('seconds').textContent = `${seconds} s`;
-    $('stuck').hidden = seconds < STUCK_AFTER;
+    if(seconds >= STUCK_AFTER && $('stuck').hidden) showStuck('Dit duurt lang. Brandt het lampje vast wit? Zet de auto uit en weer aan.');
   };
   clearInterval(busyTimer);
   show();

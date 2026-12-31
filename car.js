@@ -6,8 +6,11 @@ const BATTERY_INTERVAL = 30000;
 const RECONNECT_TIME = 90000;
 const WRITE_STALL = 3000;    // zo lang geen antwoord: de verbinding is dood, ook al zegt Chrome van niet
 const WRITE_FAILING = 2000;  // zo lang mogen opdrachten na elkaar mislukken
-const STEP_TIMES = [6000, 6000, 12000];      // per poging: liever snel opnieuw dan lang wachten op een vastgelopen stap
+const STEP_TIMES = [6000, 10000, 12000];     // per poging: liever snel opnieuw dan lang wachten op een vastgelopen stap
 const PAIR_TIME = 30000;     // Android kan vragen om te koppelen, dus ruim de tijd geven
+const REPAIR_TIME = 15000;   // eerste poging bij een auto die al eens gekoppeld was
+const PAIR_REST = 5000;      // na mislukt koppelen moeten auto en telefoon elkaar eerst loslaten
+const PAIR_RETRY = 90000;    // zo lang blijven proberen, zodat de auto intussen uit en weer aan kan
 const BRAKE_FACTOR = 2;      // afremmen gaat zoveel keer sneller dan optrekken
 
 const bytes = text => Uint8Array.from(text.match(/../g), pair => parseInt(pair, 16));
@@ -256,6 +259,7 @@ export class Car {
   async open(){
     const {gatt} = this.device;
     this.lost = false;
+    let pairFailures = 0;
     for(let attempt = 1; ; attempt++){
       this.check();
       const ms = STEP_TIMES[Math.min(attempt, STEP_TIMES.length) - 1];
@@ -263,12 +267,17 @@ export class Car {
       this.portReady = this.refused = false;
       this.driveState = this.lastError = null;
       this.opening = true;
+      let pairing = false;
       try{
         const server = await this.step('Auto zoeken', gatt.connect(), ms);
         const service = await this.step('Gegevens ophalen', server.getPrimaryService(SERVICE), ms);
         this.char = await this.step('Kanaal openen', service.getCharacteristic(CHAR), ms);
         this.char.addEventListener('characteristicvaluechanged', this.received);
-        await this.step('Koppelen', this.char.startNotifications(), this.paired && attempt === 1 ? ms : PAIR_TIME);
+        pairing = true;
+        const time = this.paired && attempt === 1 ? REPAIR_TIME : PAIR_TIME;
+        // om de andere keer met een onschuldige vraag beginnen: ook die laat Android koppelen
+        if(pairFailures % 2) await this.step('Koppelen via een vraag', this.write(BATTERY, time), time);
+        await this.step('Koppelen', this.char.startNotifications(), time);
         this.paired = true;
         this.setUnclean(true);
         return;
@@ -277,9 +286,14 @@ export class Car {
         this.release();
         gatt.disconnect();
         this.check();
+        if(pairing){
+          if(++pairFailures === 1) this.deadline = Math.max(this.deadline, performance.now() + PAIR_RETRY);
+          this.emit('pairing');
+          if(!this.driven) error.problem = 'pairing';
+        }
         if(attempt >= 4 && performance.now() >= this.deadline) throw error;
       }finally{ this.opening = false; }
-      await this.pause(1500);
+      await this.pause(pairing ? PAIR_REST : 1500);
     }
   }
 
